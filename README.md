@@ -10,8 +10,10 @@ Stock 内核 (4.4.78) 缺少 `CONFIG_PID_NS` / `UTS_NS` / `IPC_NS` / `USER_NS` �
 
 - 上游源码：`NopeNopeGuy/kernel_xiaomi_sdm660`（`thirteen` 分支，含 KernelSU 子模块，明确支持 platina）
 - 配置片段：`droidspaces.config`（来自 Droidspaces 官方 Non-GKI 要求清单）
-- 内核补丁：`patches/`（Droidspaces 官方 Non-GKI 补丁 2 个）
+- 内核补丁：`patches/`（Droidspaces 官方 Non-GKI 补丁 2 个，构建时 best-effort 尝试，失败自动跳过——这两个补丁针对新版内核布局，4.4 老内核多半用不上）
 - 产物：AnyKernel3 卡刷包 + SHA256
+
+> 核心其实只有配置：把 53 个 namespace/cgroup/网络选项加进 defconfig。补丁是可选项。
 
 ## 使用方法
 
