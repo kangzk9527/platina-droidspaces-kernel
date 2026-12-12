@@ -1,0 +1,93 @@
+name: Build Droidspaces kernel (Mi 8 Lite / platina)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout build recipes
+        uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential bc bison flex libssl-dev \
+            libncurses-dev curl git python3 zip wget
+
+      - name: Fetch proton-clang toolchain
+        run: |
+          git clone --depth=1 https://github.com/kdrag0n/proton-clang.git clang
+          echo "$(pwd)/clang/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch upstream kernel (platina, thirteen)
+        run: |
+          git clone --depth=1 --recurse-submodules -b thirteen \
+            https://github.com/NopeNopeGuy/kernel_xiaomi_sdm660.git kernel
+
+      - name: Apply Droidspaces patches
+        working-directory: kernel
+        run: |
+          patch -p1 < ../patches/01.fix_kernel_panic_in_xt_qtaguid.patch
+          patch -p1 < ../patches/02.fix_restore_cgroup_file_prefix_handling.patch
+
+      - name: Generate defconfig with Droidspaces options
+        run: |
+          python3 scripts/patch_defconfig.py \
+            kernel/arch/arm64/configs/platina_defconfig \
+            kernel/arch/arm64/configs/platina_droidspaces_defconfig \
+            droidspaces.config
+          echo "=== verify key options ==="
+          grep -E 'CONFIG_(PID_NS|UTS_NS|IPC_NS|USER_NS|OVERLAY_FS|CGROUP_DEVICE|CGROUP_PIDS|MEMCG|VETH)=' \
+            kernel/arch/arm64/configs/platina_droidspaces_defconfig
+
+      - name: Build kernel
+        working-directory: kernel
+        run: |
+          export ARCH=arm64
+          export SUBARCH=arm64
+          make O=out platina_droidspaces_defconfig
+          sed -i 's/CONFIG_CC_WERROR=y/CONFIG_CC_WERROR=n/' out/.config || true
+          sed -i '/-Werror/d' drivers/staging/qcacld-3.0/Kbuild || true
+          make -j$(nproc) O=out \
+            CC=clang CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            Image.gz-dtb
+          ls -lh out/arch/arm64/boot/Image.gz-dtb
+
+      - name: Package AnyKernel3 flashable zip
+        run: |
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel
+          cp kernel/out/arch/arm64/boot/Image.gz-dtb anykernel/
+          sed -i 's|block=/dev/block/bootdevice/by-name/boot;|block=/dev/block/bootdevice/by-name/boot;|' anykernel/anykernel.sh
+          cd anykernel
+          zip -r9 ../AnyKernel3-platina-droidspaces.zip .
+          cd ..
+          ls -lh AnyKernel3-platina-droidspaces.zip
+          sha256sum AnyKernel3-platina-droidspaces.zip > AnyKernel3-platina-droidspaces.zip.sha256
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: platina-droidspaces-kernel
+          path: |
+            AnyKernel3-platina-droidspaces.zip
+            AnyKernel3-platina-droidspaces.zip.sha256
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: droidspaces-${{ github.run_number }}
+          name: platina Droidspaces kernel #${{ github.run_number }}
+          body: |
+            Kernel for Xiaomi Mi 8 Lite (platina) with Droidspaces-required options enabled.
+            Flash with AnyKernel3 via recovery. Backup boot partition first.
+          files: |
+            AnyKernel3-platina-droidspaces.zip
+            AnyKernel3-platina-droidspaces.zip.sha256
